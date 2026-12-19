@@ -2,6 +2,8 @@ import { SUPABASE_URL, SUPABASE_KEY } from "./config.js";
 
 async function get(path) {
   const res = await fetch(`${SUPABASE_URL}/rest/v1/${path}`, {
+    // Si la base no contesta en 20 s, cortamos en vez de dejar la pantalla esperando para siempre.
+    signal: AbortSignal.timeout(20000),
     headers: { apikey: SUPABASE_KEY, Authorization: `Bearer ${SUPABASE_KEY}`, Prefer: "count=exact" },
   });
   if (!res.ok) throw new Error(`Error ${res.status} al leer datos`);
