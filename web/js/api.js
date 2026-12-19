@@ -38,7 +38,12 @@ export async function fetchProducts({ category, subcategory, search, attrs = {},
   const f = [`select=${COLS}`];
   if (category) f.push(`category=eq.${enc(category)}`);
   if (subcategory) f.push(`subcategory=eq.${enc(subcategory)}`);
-  if (search) f.push(`name=ilike.*${enc(search.replace(/[*,()]/g, " "))}*`);
+  // Cada palabra tiene que aparecer en el nombre, en cualquier orden ("cola coca" encuentra "Coca Cola").
+  if (search) {
+    // "2.25" encuentra "2,25" (el _ es "cualquier caracter") y "coca-cola" busca "coca" y "cola" por separado.
+    const words = search.replace(/[*()%_\\"-]/g, " ").replace(/(\d)[.,](\d)/g, "$1_$2").replace(/[.,]/g, " ").split(/\s+/).filter(Boolean);
+    for (const w of words.slice(0, 6)) f.push(`name=ilike.*${enc(w)}*`);
+  }
   // Atributos elegidos: el producto tiene que tenerlos todos (ej. {"envase":"Botella","variantes":["Con Gas"]}).
   if (Object.keys(attrs).length) {
     const want = Object.fromEntries(Object.entries(attrs).map(([k, v]) => [k, k === "variantes" ? [v] : v]));
@@ -48,11 +53,21 @@ export async function fetchProducts({ category, subcategory, search, attrs = {},
   return get(`${T}?${f.join("&")}`);
 }
 
+/** Productos puntuales (para actualizar los precios del carrito guardado). */
+export async function fetchByIds(ids) {
+  const clean = ids.filter((id) => /^[\w-]+$/.test(id)).slice(0, 200);
+  if (!clean.length) return [];
+  return (await get(`${T}?select=${COLS}&id=in.(${clean.join(",")})`)).rows;
+}
+
+/** Fecha de hoy en la hora local del usuario (toISOString daría la de Londres: después de las 21 h sería "mañana"). */
+const localDate = () => { const d = new Date(); return new Date(d - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10); };
+
 export async function fetchBankPromos() {
-  const today = new Date().toISOString().slice(0, 10);
+  const today = localDate();
   const { rows } = await get(
     `bank_promotions?select=id,chain_id,issuers,networks,card_types,weekdays,channel,discount_pct,cap_amount,cap_period,min_purchase,valid_from,valid_to,raw_text` +
-    `&kind=eq.discount&audience=eq.general&or=(valid_to.is.null,valid_to.gte.${today})`);
+    `&kind=eq.discount&audience=eq.general&and=(or(valid_to.is.null,valid_to.gte.${today}),or(valid_from.is.null,valid_from.lte.${today}))`);
   return rows;
 }
 

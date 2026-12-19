@@ -2,6 +2,9 @@
 <html lang="es-AR">
 <head>
   <meta charset="utf-8">
+  <!-- Seguridad: solo se ejecuta código propio y solo se habla con nuestra base. Si cambiás el importmap, recalculá el sha256. -->
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-Whq2tw9ZzvhsCZCaDyZ6Bvuv/SGGWPcUYBRR4rc8sDE='; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: https:; connect-src https://fzhrsprsikzcngeqojav.supabase.co; object-src 'none'; base-uri 'self'; form-action 'none'">
+  <meta name="referrer" content="strict-origin-when-cross-origin">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>El Precio Correcto</title>
   <meta name="description" content="Compará precios y promociones de Coto, Disco, Jumbo, Carrefour y Dia, y descubrí dónde te conviene hacer tu compra.">
@@ -11,9 +14,9 @@
   <link rel="stylesheet" href="css/styles.css">
   <script type="importmap">
     { "imports": {
-      "preact": "https://esm.sh/preact@10.25.4",
-      "preact/hooks": "https://esm.sh/preact@10.25.4/hooks",
-      "htm/preact": "https://esm.sh/htm@3.1.1/preact?external=preact"
+      "preact": "./vendor/preact.js",
+      "preact/hooks": "./vendor/preact-hooks.js",
+      "htm/preact": "./vendor/htm-preact.js"
     } }
   </script>
 </head>
