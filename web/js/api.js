@@ -1,0 +1,83 @@
+import { SUPABASE_URL, SUPABASE_KEY } from "./config.js";
+
+async function get(path) {
+  const res = await fetch(`${SUPABASE_URL}/rest/v1/${path}`, {
+    headers: { apikey: SUPABASE_KEY, Authorization: `Bearer ${SUPABASE_KEY}`, Prefer: "count=exact" },
+  });
+  if (!res.ok) throw new Error(`Error ${res.status} al leer datos`);
+  const total = Number(res.headers.get("content-range")?.split("/")[1] ?? 0);
+  return { rows: await res.json(), total };
+}
+
+const enc = encodeURIComponent;
+const COLS = "id,ean,name,brand,category,subcategory,image_url,offers,avg_price,min_price,spread_pct,promo_chains,chain_count,updated_at,attributes";
+// "catalog" es el catálogo precalculado en la base (se actualiza después de cada relevamiento de precios).
+const T = "catalog";
+
+export async function fetchCategories() {
+  // La base entrega hasta 1000 filas por pedido: pedimos de a páginas.
+  const rows = [];
+  for (let offset = 0; ; offset += 1000) {
+    const page = (await get(`catalog_categories?select=category,subcategory,products&order=category,subcategory&offset=${offset}&limit=1000`)).rows;
+    rows.push(...page);
+    if (page.length < 1000) break;
+  }
+  const map = new Map();
+  for (const r of rows) {
+    if (!map.has(r.category)) map.set(r.category, []);
+    map.get(r.category).push({ name: r.subcategory, count: r.products });
+  }
+  return [...map.entries()].map(([name, subs]) => ({
+    name,
+    count: subs.reduce((a, s) => a + s.count, 0),
+    subs: subs.filter((s) => s.name).sort((a, b) => b.count - a.count),
+  })).sort((a, b) => b.count - a.count);
+}
+
+export async function fetchProducts({ category, subcategory, search, attrs = {}, page = 0, pageSize = 36 }) {
+  const f = [`select=${COLS}`];
+  if (category) f.push(`category=eq.${enc(category)}`);
+  if (subcategory) f.push(`subcategory=eq.${enc(subcategory)}`);
+  if (search) f.push(`name=ilike.*${enc(search.replace(/[*,()]/g, " "))}*`);
+  // Atributos elegidos: el producto tiene que tenerlos todos (ej. {"envase":"Botella","variantes":["Con Gas"]}).
+  if (Object.keys(attrs).length) {
+    const want = Object.fromEntries(Object.entries(attrs).map(([k, v]) => [k, k === "variantes" ? [v] : v]));
+    f.push(`attributes=cs.${enc(JSON.stringify(want))}`);
+  }
+  f.push("order=chain_count.desc,name.asc", `offset=${page * pageSize}`, `limit=${pageSize}`);
+  return get(`${T}?${f.join("&")}`);
+}
+
+export async function fetchBankPromos() {
+  const today = new Date().toISOString().slice(0, 10);
+  const { rows } = await get(
+    `bank_promotions?select=id,chain_id,issuers,networks,card_types,weekdays,channel,discount_pct,cap_amount,cap_period,min_purchase,valid_from,valid_to,raw_text` +
+    `&kind=eq.discount&audience=eq.general&or=(valid_to.is.null,valid_to.gte.${today})`);
+  return rows;
+}
+
+/** Candidatos para "Mejores ofertas": productos con mucha diferencia de precio y productos con promo de tienda. */
+export async function fetchDealCandidates() {
+  const [low, promo] = await Promise.all([
+    get(`${T}?select=${COLS}&chain_count=gte.3&spread_pct=gte.12&order=spread_pct.desc&limit=80`),
+    get(`${T}?select=${COLS}&promo_chains=gte.1&chain_count=gte.2&order=promo_chains.desc,chain_count.desc&limit=300`),
+  ]);
+  return { low: low.rows, promo: promo.rows };
+}
+
+/** Valores de cada atributo en una categoría, con cuántos productos tiene cada uno (para los filtros). */
+export const FACET_KEYS = [["tipo", "Tipo"], ["marca", "Marca"], ["contenido", "Contenido"], ["envase", "Envase"], ["variantes", "Variedad"], ["talle", "Talle"], ["color", "Color"]];
+export async function fetchFacets({ category, subcategory }) {
+  const f = ["select=key,value,products", `category=eq.${enc(category)}`, "order=products.desc", "limit=1000"];
+  if (subcategory) f.push(`subcategory=eq.${enc(subcategory)}`);
+  const { rows } = await get(`catalog_facets?${f.join("&")}`);
+  const byKey = {};
+  for (const r of rows) {
+    const m = (byKey[r.key] ??= new Map());
+    m.set(r.value, (m.get(r.value) ?? 0) + r.products);
+  }
+  return FACET_KEYS.map(([key, label]) => ({
+    key, label,
+    values: [...(byKey[key] ?? new Map())].map(([value, count]) => ({ value, count })).sort((a, b) => b.count - a.count),
+  })).filter((g) => g.values.length > 1);
+}

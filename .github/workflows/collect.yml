@@ -1,0 +1,45 @@
+name: Recolectores
+
+on:
+  schedule:
+    - cron: "0 10 * * *"   # precios, 7:00 AM Argentina
+    - cron: "0 18 * * *"   # precios, 3:00 PM Argentina
+    - cron: "0 9 * * *"    # promos bancarias, 6:00 AM Argentina
+  workflow_dispatch:
+    inputs:
+      job:
+        description: "Qué correr"
+        type: choice
+        options: [prices, promos]
+        default: prices
+
+jobs:
+  prices:
+    if: github.event_name == 'workflow_dispatch' && inputs.job == 'prices' || github.event.schedule == '0 10 * * *' || github.event.schedule == '0 18 * * *'
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    strategy:
+      fail-fast: false
+      matrix:
+        chain: [disco, jumbo, carrefour, dia, coto]   # una máquina por cadena, en paralelo
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - run: npm run prices -- ${{ matrix.chain }}
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+
+  promos:
+    if: github.event_name == 'workflow_dispatch' && inputs.job == 'promos' || github.event.schedule == '0 9 * * *'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - run: npm run promos
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
