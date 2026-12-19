@@ -17,5 +17,5 @@ revoke select on collection_runs from anon, authenticated;
 revoke execute on function extract_product_attributes(text, text) from anon, authenticated, public;
 revoke execute on function products_set_attributes() from anon, authenticated, public;
 
--- Función temporal de la carga inicial del catálogo: ya no se usa.
-drop function if exists tmp_seed_import(text, text, jsonb);
+-- Pendiente: borrar tmp_seed_import(text, text, jsonb) (función temporal de la carga inicial) cuando termine
+-- la carga de Disco. Ya no la puede ejecutar el público (anon/authenticated).
