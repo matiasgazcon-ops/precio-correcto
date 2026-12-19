@@ -1,5 +1,5 @@
 // Disco, Jumbo, Carrefour y Dia usan la plataforma VTEX, que expone un buscador público de catálogo.
-import { getJson, fetchJson, sleep } from "../http.js";
+import { getJson, fetchJson } from "../http.js";
 import type { ChainId, ListingSnapshot } from "../types.js";
 
 export const VTEX_HOSTS: Record<Exclude<ChainId, "coto">, string> = {
@@ -11,7 +11,18 @@ export const VTEX_HOSTS: Record<Exclude<ChainId, "coto">, string> = {
 
 const PAGE = 50; // máximo que acepta VTEX por página
 const SEARCH_CAP = 2500; // VTEX no deja paginar más allá de este número por consulta
-const DELAY_MS = 250;
+const CONCURRENCY = 6; // pedidos en paralelo por cadena (como 6 cajas abiertas en vez de 1)
+
+/** Limita cuántas tareas corren a la vez. */
+function limiter(max: number) {
+  let active = 0;
+  const queue: (() => void)[] = [];
+  return async <T>(fn: () => Promise<T>): Promise<T> => {
+    if (active >= max) await new Promise<void>((r) => queue.push(r));
+    active++;
+    try { return await fn(); } finally { active--; queue.shift()?.(); }
+  };
+}
 
 interface Category { id: number; name: string; url: string; children: Category[] }
 
@@ -72,11 +83,14 @@ async function searchPage(host: string, path: string, from: number) {
  * Recorre una categoría. Si tiene más productos de los que VTEX deja paginar,
  * baja a sus subcategorías (como abrir cajones más chicos dentro de un mueble).
  */
-async function crawlCategory(chainId: ChainId, host: string, cat: Category, seen: Set<string>, out: ListingSnapshot[]) {
+async function crawlCategory(
+  chainId: ChainId, host: string, cat: Category, seen: Set<string>, out: ListingSnapshot[],
+  limit: ReturnType<typeof limiter>,
+): Promise<void> {
   const path = new URL(cat.url).pathname.replace(/^\//, "");
-  const first = await searchPage(host, path, 0);
+  const first = await limit(() => searchPage(host, path, 0));
   if (first.total > SEARCH_CAP && cat.children.length) {
-    for (const child of cat.children) await crawlCategory(chainId, host, child, seen, out);
+    await Promise.all(cat.children.map((child) => crawlCategory(chainId, host, child, seen, out, limit)));
     return;
   }
   const add = (ps: VtexProduct[]) => {
@@ -87,10 +101,9 @@ async function crawlCategory(chainId: ChainId, host: string, cat: Category, seen
     }
   };
   add(first.products);
-  for (let from = PAGE; from < Math.min(first.total, SEARCH_CAP); from += PAGE) {
-    await sleep(DELAY_MS);
-    add((await searchPage(host, path, from)).products);
-  }
+  const offsets: number[] = [];
+  for (let from = PAGE; from < Math.min(first.total, SEARCH_CAP); from += PAGE) offsets.push(from);
+  await Promise.all(offsets.map((from) => limit(async () => add((await searchPage(host, path, from)).products))));
 }
 
 export async function collectVtex(chainId: Exclude<ChainId, "coto">, opts: { onlyCategory?: string } = {}) {
@@ -102,6 +115,7 @@ export async function collectVtex(chainId: Exclude<ChainId, "coto">, opts: { onl
     : tree;
   const seen = new Set<string>();
   const out: ListingSnapshot[] = [];
-  for (const cat of roots) await crawlCategory(chainId, host, cat, seen, out);
+  const limit = limiter(CONCURRENCY);
+  await Promise.all(roots.map((cat) => crawlCategory(chainId, host, cat, seen, out, limit)));
   return out;
 }

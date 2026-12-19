@@ -17,17 +17,13 @@ jobs:
   prices:
     if: github.event_name == 'workflow_dispatch' && inputs.job == 'prices' || github.event.schedule == '0 10 * * *' || github.event.schedule == '0 18 * * *'
     runs-on: ubuntu-latest
-    timeout-minutes: 150
-    strategy:
-      fail-fast: false
-      matrix:
-        chain: [disco, jumbo, carrefour, dia, coto]   # una máquina por cadena, en paralelo
+    timeout-minutes: 45   # una sola máquina recorre las 5 cadenas a la vez (~10-15 min)
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with: { node-version: 22, cache: npm }
       - run: npm ci
-      - run: npm run prices -- ${{ matrix.chain }}
+      - run: npm run prices
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
 

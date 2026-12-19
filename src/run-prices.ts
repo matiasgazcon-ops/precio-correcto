@@ -17,7 +17,8 @@ const isPartial = Boolean(category || max);
 const db = connect();
 let failures = 0;
 
-for (const chainId of chains.length ? chains : ALL) {
+// Las 5 cadenas se recorren a la vez (cada una contra su propio sitio), así la corrida entera dura lo que la más lenta.
+async function runChain(chainId: ChainId) {
   const started = new Date();
   const runId = await startRun(db, "prices", chainId);
   try {
@@ -36,6 +37,8 @@ for (const chainId of chains.length ? chains : ALL) {
     console.error(`${chainId}: falló`, e);
   }
 }
+await Promise.all((chains.length ? chains : ALL).map(runChain));
+
 // Recalcula el catálogo precalculado que lee la web (fotos, ofertas, filtros por atributo).
 try {
   await db.query("select refresh_catalog()");
