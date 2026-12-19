@@ -3,7 +3,8 @@ import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { html } from "htm/preact";
 import { animateIn, bump } from "./motion.js";
 import { CHAINS, PAYMENT_GROUPS, paymentLogo } from "./config.js";
-import { fetchCategories, fetchProducts, fetchBankPromos, fetchDealCandidates, fetchFacets } from "./api.js";
+import { fetchCategories, fetchProducts, fetchBankPromos, fetchDealCandidates, fetchFacets, fetchByIds } from "./api.js";
+import { ListBuilder } from "./lista.js";
 import { recommend, DAY_NAMES, unitPrice, promoLabels, bestStoreDeal, lowPriceDeal } from "./engine.js";
 
 const money = (n) => "$" + Math.round(n).toLocaleString("es-AR");
@@ -78,7 +79,8 @@ function AttrChips({ attrs, onPick, active = {} }) {
 }
 
 function ProductCard({ product, qty, onAdd, onRemove, onPick, active }) {
-  const cheapest = Math.min(...Object.values(product.offers).map(unitPrice));
+  const prices = Object.values(product.offers ?? {}).map(unitPrice);
+  const cheapest = prices.length ? Math.min(...prices) : null;
   const exclusive = product.chain_count === 1 ? CHAINS.find((c) => product.offers[c.id]) : null;
   return html`<article class="card">
     <${Photo} product=${product} />
@@ -89,7 +91,7 @@ function ProductCard({ product, qty, onAdd, onRemove, onPick, active }) {
     </div>
     <ul class="prices">${CHAINS.map((c) => html`<${PriceRow} key=${c.id} chain=${c} offer=${product.offers[c.id]} avg=${product.avg_price} />`)}</ul>
     <footer>
-      <div class="avg"><small>Promedio</small><strong>${money(product.avg_price)}</strong><small class="from">desde ${money(cheapest)}</small></div>
+      <div class="avg"><small>Promedio</small><strong>${money(product.avg_price)}</strong>${cheapest != null ? html`<small class="from">desde ${money(cheapest)}</small>` : null}</div>
       <${AddButton} qty=${qty} onAdd=${onAdd} onRemove=${onRemove} />
     </footer>
   </article>`;
@@ -169,34 +171,43 @@ function Deals({ cart, setQty, bankPromos, methods }) {
 }
 
 /* ---------- Portada ---------- */
-function Hero({ search, setSearch }) {
+function Hero() {
   const logos = [...CHAINS.map((c) => ({ name: c.name, src: c.logo, color: c.color })), ...PAYMENT_GROUPS.flatMap((g) => g.items).map((n) => ({ name: n, src: paymentLogo(n) }))];
   return html`<div class="hero">
     <div class="hero-in">
       <p class="kicker">Coto · Disco · Jumbo · Carrefour · Dia</p>
       <h1>¿Dónde te conviene <em>hacer la compra</em> hoy?</h1>
       <p class="sub">Comparamos precios, promos de cada cadena y descuentos de tu banco o billetera. En <b class="g">verde</b> lo que está debajo del promedio, en <b class="r">rojo</b> lo que está arriba.</p>
-      <input class="search" type="search" placeholder="Buscá un producto: leche, Coca-Cola, yerba…" value=${search} onInput=${(e) => setSearch(e.target.value)} />
     </div>
     <div class="marquee" aria-hidden="true"><div class="track">${[...logos, ...logos].map((l, i) => html`<span class="mq" key=${i}><${Logo} src=${l.src} name=${l.name} size=${28} color=${l.color} />${l.name}</span>`)}</div></div>
   </div>`;
 }
 
 /* ---------- Catálogo ---------- */
-function Catalog({ categories, cart, setQty, bankPromos, methods }) {
+function Catalog({ categories, cart, setQty, bankPromos, methods, search }) {
   const [cat, setCat] = useState(null);
   const [sub, setSub] = useState(null);
-  const [search, setSearch] = useState("");
-  const [q, setQ] = useState("");
+  const [q, setQ] = useState(search.trim());
   const [attrs, setAttrs] = useState({});
   const [facets, setFacets] = useState([]);
-  const [page, setPage] = useState(0);
   const [data, setData] = useState({ rows: [], total: 0, loading: true });
   const grid = useRef();
+  const head = useRef();
 
   useEffect(() => { const t = setTimeout(() => setQ(search.trim()), 300); return () => clearTimeout(t); }, [search]);
   const attrKey = JSON.stringify(attrs);
-  useEffect(() => { setPage(0); }, [cat, sub, q, attrKey]);
+  // La página vuelve a 0 sola cuando cambia cualquier filtro (sin un pedido extra con la página vieja).
+  const filterKey = JSON.stringify([cat, sub, q, attrs]);
+  const [pager, setPager] = useState({ key: filterKey, n: 0 });
+  const page = pager.key === filterKey ? pager.n : 0;
+  const setPage = (n) => setPager({ key: filterKey, n });
+  // Al buscar, llevamos la vista a los resultados (si quedaron fuera de pantalla).
+  useEffect(() => {
+    if (!q || !head.current) return;
+    const top = head.current.getBoundingClientRect().top;
+    const bar = document.querySelector(".top")?.offsetHeight ?? 0;
+    if (top < bar || top > innerHeight * 0.6) scrollTo({ top: scrollY + top - bar - 12, behavior: "smooth" });
+  }, [q]);
   useEffect(() => {
     setFacets([]);
     if (cat) fetchFacets({ category: cat, subcategory: sub }).then(setFacets).catch(() => {});
@@ -211,7 +222,7 @@ function Catalog({ categories, cart, setQty, bankPromos, methods }) {
       setData((d) => ({ rows: page ? [...d.rows, ...r.rows] : r.rows, total: r.total, loading: false }));
     }).catch(() => alive && setData({ rows: [], total: 0, loading: false, error: true }));
     return () => { alive = false; };
-  }, [cat, sub, q, attrKey, page]);
+  }, [filterKey, page]);
 
   useEffect(() => {
     if (!grid.current || page) return;
@@ -221,9 +232,9 @@ function Catalog({ categories, cart, setQty, bankPromos, methods }) {
 
   const current = categories.find((c) => c.name === cat);
   return html`<section class="home">
-    <${Hero} search=${search} setSearch=${setSearch} />
+    ${!q ? html`<${Hero} />` : null}
     ${!q ? html`<${Deals} cart=${cart} setQty=${setQty} bankPromos=${bankPromos} methods=${methods} />` : null}
-    <div class="catalog-head"><p class="kicker">Catálogo</p><h2>${q ? `Resultados para "${q}"` : "Todos los productos"}</h2></div>
+    <div class="catalog-head" ref=${head}><p class="kicker">Catálogo</p><h2>${q ? `Resultados para "${q}"` : "Todos los productos"}</h2></div>
     <nav class="chips">
       <button class=${!cat ? "on" : ""} onClick=${() => chooseCat(null)}>Todo</button>
       ${categories.map((c) => html`<button key=${c.name} class=${cat === c.name ? "on" : ""} onClick=${() => chooseCat(c.name)}>${c.name}<small>${c.count}</small></button>`)}
@@ -239,6 +250,7 @@ function Catalog({ categories, cart, setQty, bankPromos, methods }) {
         <div class="fv">${g.values.slice(0, 14).map((v) => html`<button key=${v.value} class=${"attr" + (attrs[g.key] === v.value ? " on" : "")} onClick=${() => pick(g.key, v.value)}>${v.value}<small>${v.count}</small></button>`)}</div></div>`)}
     </details>` : null}
     <p class="count">${data.loading && !data.rows.length ? "Buscando…" : `${data.total.toLocaleString("es-AR")} productos`}</p>
+    ${!data.loading && !data.error && !data.total ? html`<p class="empty">No encontramos productos${q ? html` para "${q}"` : ""}. Probá con menos palabras o sin filtros.</p>` : null}
     ${data.error ? html`<p class="empty">No pudimos cargar los precios. Probá de nuevo en un rato.</p>` : null}
     <div class="grid" ref=${grid}>
       ${data.rows.map((p) => html`<${ProductCard} key=${p.id} product=${p} qty=${cart[p.id]?.qty ?? 0} onPick=${pick} active=${attrs}
@@ -266,6 +278,7 @@ function Profile({ methods, setMethods }) {
 /* ---------- Carrito y recomendación ---------- */
 function Cart({ cart, setQty, methods, bankPromos }) {
   const items = Object.values(cart);
+  const units = items.reduce((a, i) => a + i.qty, 0);
   const [day, setDay] = useState(new Date().getDay());
   const result = useMemo(() => recommend(items, bankPromos, methods, day), [cart, bankPromos, methods, day]);
   const list = useRef();
@@ -282,7 +295,7 @@ function Cart({ cart, setQty, methods, bankPromos }) {
   const tied = result.filter((r) => Math.abs(r.comparable - best.comparable) < 1);
   return html`<section class="cart">
     <div class="items panel">
-      <h1>Tu carrito <small>${items.reduce((a, i) => a + i.qty, 0)} unidades</small></h1>
+      <h1>Tu carrito <small>${units} ${units === 1 ? "unidad" : "unidades"}</small></h1>
       <ul class="lines">${items.map(({ product, qty }) => html`<li key=${product.id}>
         <span class="name">${product.name}</span>
         <div class="stepper small"><button onClick=${() => setQty(product, qty - 1)}>−</button><span>${qty}</span><button onClick=${() => setQty(product, qty + 1)}>+</button></div>
@@ -321,9 +334,22 @@ function App() {
   const [bankPromos, setBankPromos] = useState([]);
   const [cart, setCart] = useState(() => store.load("pc_cart", {}));
   const [methods, setMethodsState] = useState(() => store.load("pc_methods", []));
+  const [search, setSearch] = useState("");
   const badge = useRef();
 
-  useEffect(() => { fetchCategories().then(setCategories).catch(() => {}); fetchBankPromos().then(setBankPromos).catch(() => {}); }, []);
+  useEffect(() => {
+    fetchCategories().then(setCategories).catch(() => {});
+    fetchBankPromos().then(setBankPromos).catch(() => {});
+    // El carrito guardado tiene los precios del día en que se agregó: los actualizamos con los de hoy.
+    const ids = Object.keys(store.load("pc_cart", {}));
+    if (ids.length) fetchByIds(ids).then((rows) => setCart((c) => {
+      const next = { ...c };
+      for (const p of rows) if (next[p.id]) next[p.id] = { ...next[p.id], product: p };
+      store.save("pc_cart", next);
+      return next;
+    })).catch(() => {});
+  }, []);
+  const onSearch = (v) => { setSearch(v); if (route !== "/" && v) location.hash = "/"; };
   const setMethods = (m) => { setMethodsState(m); store.save("pc_methods", m); };
   const setQty = (product, qty) => {
     setCart((c) => {
@@ -335,20 +361,31 @@ function App() {
     bump(badge.current);
   };
   const units = Object.values(cart).reduce((a, i) => a + i.qty, 0);
+  // Desde "Armá tu lista": reemplaza el carrito por el del supermercado elegido.
+  const addMany = (lines) => {
+    const next = Object.fromEntries(lines.map(({ product, qty }) => [product.id, { product, qty }]));
+    setCart(next);
+    store.save("pc_cart", next);
+    location.hash = "/carrito";
+  };
 
   return html`<div class="shell">
     <header class="top">
-      <a class="logo" href="#/"><span class="tag">$</span>El Precio Correcto</a>
+      <a class="logo" href="#/"><span class="tag">$</span><span class="name">El Precio Correcto</span></a>
+      <input class="search" type="search" aria-label="Buscar productos" placeholder="Buscá un producto: leche, Coca-Cola, yerba…"
+        value=${search} onInput=${(e) => onSearch(e.target.value)} />
       <nav>
         <a href="#/" class=${route === "/" ? "on" : ""}>Catálogo</a>
+        <a href="#/lista" class=${route === "/lista" ? "on" : ""}>Mi lista</a>
         <a href="#/perfil" class=${route === "/perfil" ? "on" : ""}>Mis bancos${methods.length ? html` <small>${methods.length}</small>` : null}</a>
         <a href="#/carrito" class=${"cartlink" + (route === "/carrito" ? " on" : "")}>Carrito <span class="badge" ref=${badge}>${units}</span></a>
       </nav>
     </header>
     <main>
       ${route === "/perfil" ? html`<${Profile} methods=${methods} setMethods=${setMethods} />`
+        : route === "/lista" ? html`<${ListBuilder} ChainLogo=${ChainLogo} bankPromos=${bankPromos} methods=${methods} addToCart=${addMany} />`
         : route === "/carrito" ? html`<${Cart} cart=${cart} setQty=${setQty} methods=${methods} bankPromos=${bankPromos} />`
-        : html`<${Catalog} categories=${categories} cart=${cart} setQty=${setQty} bankPromos=${bankPromos} methods=${methods} />`}
+        : html`<${Catalog} search=${search} categories=${categories} cart=${cart} setQty=${setQty} bankPromos=${bankPromos} methods=${methods} />`}
     </main>
     <footer class="foot">Precios relevados de las webs de cada cadena. Pueden variar por sucursal. Proyecto independiente, sin relación con las cadenas.</footer>
   </div>`;

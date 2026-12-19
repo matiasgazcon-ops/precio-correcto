@@ -13,6 +13,15 @@ on:
         options: [prices, promos]
         default: prices
 
+# El token de GitHub de estos trabajos solo puede leer el repo (no hace falta más).
+permissions:
+  contents: read
+
+# Si un relevamiento sigue corriendo, el siguiente espera en vez de pisarlo.
+concurrency:
+  group: collect-${{ github.event.schedule || inputs.job }}
+  cancel-in-progress: false
+
 jobs:
   prices:
     if: github.event_name == 'workflow_dispatch' && inputs.job == 'prices' || github.event.schedule == '0 10 * * *' || github.event.schedule == '0 18 * * *'
