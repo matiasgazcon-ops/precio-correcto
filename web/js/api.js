@@ -94,7 +94,7 @@ export async function fetchBankPromos() {
 /** Candidatos para "Mejores ofertas": productos con mucha diferencia de precio y productos con promo de tienda. */
 export async function fetchDealCandidates() {
   const [low, promo] = await Promise.all([
-    get(`${T}?select=${COLS}&chain_count=gte.3&spread_pct=gte.12&order=spread_pct.desc&limit=80`),
+    get(`${T}?select=${COLS}&chain_count=gte.3&spread_pct=gte.12&spread_pct=lte.60&order=spread_pct.desc&limit=120`),
     get(`${T}?select=${COLS}&promo_chains=gte.1&chain_count=gte.2&order=promo_chains.desc,chain_count.desc&limit=300`),
   ]);
   return { low: low.rows, promo: promo.rows };

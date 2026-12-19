@@ -125,6 +125,9 @@ export function lowPriceDeal(product) {
   if (list.length < 2) return null;
   const [min, second] = list;
   if (min.price < second.price * 0.5) return null;
+  // Si una cadena cobra más del triple que otra, casi seguro no es el mismo producto: algunas cadenas
+  // reusan códigos de barras (ej. un yogur y un taladro con el mismo EAN). No lo mostramos como oferta.
+  if (list[list.length - 1].price > min.price * 3) return null;
   const others = list.slice(1).reduce((a, o) => a + o.price, 0) / (list.length - 1);
   const pct = (1 - min.price / others) * 100;
   return { chainId: min.chainId, price: min.price, othersAvg: others, pct };
