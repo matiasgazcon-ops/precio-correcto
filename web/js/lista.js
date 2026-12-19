@@ -9,7 +9,7 @@ import { priceWithStorePromo, bestBankPromo, DAY_NAMES } from "./engine.js";
 import { animateIn } from "./motion.js";
 
 const money = (n) => "$" + Math.round(n).toLocaleString("es-AR");
-const norm = (s) => (s ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase()
+const norm = (s) => String(s ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase()
   .replace(/(\d),(\d)/g, "$1.$2").replace(/(\d)\s+(l|lt|ml|cc|g|gr|kg|cm3)\b/g, "$1$2").replace(/-/g, " ").replace(/\s+/g, " ").trim();
 const brandOf = (p) => p.attributes?.marca || p.brand || "";
 
@@ -50,7 +50,8 @@ const splitBrands = (s) => s.split(/[,;]| y /).map((b) => b.trim()).filter(Boole
 const QUESTIONS = [
   { key: "variantes", label: "¿Qué variedad?", get: (p) => p.attributes?.variantes ?? [], multi: true },
   { key: "contenido", label: "¿De qué tamaño?", get: (p) => p.attributes?.contenido },
-  { key: "pack", label: "¿Suelto o en pack?", get: (p) => p.attributes?.pack },
+  // "pack" viene como número (6 = pack de 6); sin pack es suelto.
+  { key: "pack", label: "¿Suelto o en pack?", get: (p) => (p.attributes?.pack ? `Pack x${p.attributes.pack}` : "Suelto") },
   { key: "marca", label: "¿Qué marca?", get: brandOf },
 ];
 
