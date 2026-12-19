@@ -34,16 +34,29 @@ export async function fetchCategories() {
   })).sort((a, b) => b.count - a.count);
 }
 
+/**
+ * Convierte una palabra en un patrón de búsqueda: sin importar tildes ("azucar" encuentra "Azúcar"),
+ * "2.25" encuentra "2,25" y la palabra tiene que empezar ahí ("agua" no encuentra "Paraguay").
+ */
+export function wordPattern(word) {
+  let s = word.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  s = s.replace(/(\d)\\\.(\d)|(\d),(\d)/g, (m, a, b, c, d) => (a ?? c) + "[.,]" + (b ?? d));
+  s = s.replace(/[aeioun]/g, (ch) => ({ a: "[aá]", e: "[eé]", i: "[ií]", o: "[oó]", u: "[uúü]", n: "[nñ]" })[ch]);
+  return (/^[\p{L}\d]/u.test(word) ? "\\m" : "") + s;
+}
+
+/** Filtros de la base para que el nombre tenga todas las palabras. */
+export function wordFilters(text) {
+  const words = (text ?? "").replace(/[*()%"'\\\-/]/g, " ").split(/\s+/).map((w) => w.replace(/^[.,]+|[.,]+$/g, "")).filter(Boolean);
+  return words.slice(0, 6).map((w) => `name=imatch.${enc(wordPattern(w))}`);
+}
+
 export async function fetchProducts({ category, subcategory, search, attrs = {}, page = 0, pageSize = 36 }) {
   const f = [`select=${COLS}`];
   if (category) f.push(`category=eq.${enc(category)}`);
   if (subcategory) f.push(`subcategory=eq.${enc(subcategory)}`);
-  // Cada palabra tiene que aparecer en el nombre, en cualquier orden ("cola coca" encuentra "Coca Cola").
-  if (search) {
-    // "2.25" encuentra "2,25" (el _ es "cualquier caracter") y "coca-cola" busca "coca" y "cola" por separado.
-    const words = search.replace(/[*()%_\\"-]/g, " ").replace(/(\d)[.,](\d)/g, "$1_$2").replace(/[.,]/g, " ").split(/\s+/).filter(Boolean);
-    for (const w of words.slice(0, 6)) f.push(`name=ilike.*${enc(w)}*`);
-  }
+  // Cada palabra tiene que aparecer en el nombre, en cualquier orden y sin importar tildes.
+  for (const f2 of wordFilters(search)) f.push(f2);
   // Atributos elegidos: el producto tiene que tenerlos todos (ej. {"envase":"Botella","variantes":["Con Gas"]}).
   if (Object.keys(attrs).length) {
     const want = Object.fromEntries(Object.entries(attrs).map(([k, v]) => [k, k === "variantes" ? [v] : v]));
@@ -51,6 +64,13 @@ export async function fetchProducts({ category, subcategory, search, attrs = {},
   }
   f.push("order=chain_count.desc,name.asc", `offset=${page * pageSize}`, `limit=${pageSize}`);
   return get(`${T}?${f.join("&")}`);
+}
+
+/** Candidatos para un renglón de la lista (ej. "agua"): hasta 400, los que están en más cadenas primero. */
+export async function fetchCandidates(text) {
+  const f = wordFilters(text);
+  if (!f.length) return [];
+  return (await get(`${T}?select=${COLS}&${f.join("&")}&order=chain_count.desc,name.asc&limit=400`)).rows;
 }
 
 /** Productos puntuales (para actualizar los precios del carrito guardado). */

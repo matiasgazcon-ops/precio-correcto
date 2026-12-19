@@ -4,6 +4,7 @@ import { html } from "htm/preact";
 import { animateIn, bump } from "./motion.js";
 import { CHAINS, PAYMENT_GROUPS, paymentLogo } from "./config.js";
 import { fetchCategories, fetchProducts, fetchBankPromos, fetchDealCandidates, fetchFacets, fetchByIds } from "./api.js";
+import { ListBuilder } from "./lista.js";
 import { recommend, DAY_NAMES, unitPrice, promoLabels, bestStoreDeal, lowPriceDeal } from "./engine.js";
 
 const money = (n) => "$" + Math.round(n).toLocaleString("es-AR");
@@ -360,6 +361,13 @@ function App() {
     bump(badge.current);
   };
   const units = Object.values(cart).reduce((a, i) => a + i.qty, 0);
+  // Desde "Armá tu lista": reemplaza el carrito por el del supermercado elegido.
+  const addMany = (lines) => {
+    const next = Object.fromEntries(lines.map(({ product, qty }) => [product.id, { product, qty }]));
+    setCart(next);
+    store.save("pc_cart", next);
+    location.hash = "/carrito";
+  };
 
   return html`<div class="shell">
     <header class="top">
@@ -368,12 +376,14 @@ function App() {
         value=${search} onInput=${(e) => onSearch(e.target.value)} />
       <nav>
         <a href="#/" class=${route === "/" ? "on" : ""}>Catálogo</a>
+        <a href="#/lista" class=${route === "/lista" ? "on" : ""}>Mi lista</a>
         <a href="#/perfil" class=${route === "/perfil" ? "on" : ""}>Mis bancos${methods.length ? html` <small>${methods.length}</small>` : null}</a>
         <a href="#/carrito" class=${"cartlink" + (route === "/carrito" ? " on" : "")}>Carrito <span class="badge" ref=${badge}>${units}</span></a>
       </nav>
     </header>
     <main>
       ${route === "/perfil" ? html`<${Profile} methods=${methods} setMethods=${setMethods} />`
+        : route === "/lista" ? html`<${ListBuilder} ChainLogo=${ChainLogo} bankPromos=${bankPromos} methods=${methods} addToCart=${addMany} />`
         : route === "/carrito" ? html`<${Cart} cart=${cart} setQty=${setQty} methods=${methods} bankPromos=${bankPromos} />`
         : html`<${Catalog} search=${search} categories=${categories} cart=${cart} setQty=${setQty} bankPromos=${bankPromos} methods=${methods} />`}
     </main>
